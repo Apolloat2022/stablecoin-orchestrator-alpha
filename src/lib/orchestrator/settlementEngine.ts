@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { randomUUID } from 'node:crypto';
+import { after } from 'next/server';
 import type {
   InitiateTransactionInput,
   Transaction,
@@ -71,20 +72,35 @@ export async function initiateTransaction(input: InitiateTransactionInput): Prom
   return transaction;
 }
 
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Uses Next.js's after() rather than a bare setTimeout so Vercel keeps the
+// serverless invocation alive until this completes (via waitUntil under
+// the hood), instead of racing an unguaranteed background timer against
+// the platform potentially freezing the function right after the response
+// is sent.
 function scheduleAmlCheck(txId: string): void {
-  setTimeout(() => {
-    runAmlCheckForTransaction(txId).catch((err) => {
+  after(async () => {
+    await delay(AML_CHECK_DELAY_MS);
+    try {
+      await runAmlCheckForTransaction(txId);
+    } catch (err) {
       console.error(`AML check failed for transaction ${txId}:`, err);
-    });
-  }, AML_CHECK_DELAY_MS);
+    }
+  });
 }
 
 function scheduleSettlement(txId: string): void {
-  setTimeout(() => {
-    settleTransaction(txId).catch((err) => {
+  after(async () => {
+    await delay(SETTLEMENT_DELAY_MS);
+    try {
+      await settleTransaction(txId);
+    } catch (err) {
       console.error(`Settlement failed for transaction ${txId}:`, err);
-    });
-  }, SETTLEMENT_DELAY_MS);
+    }
+  });
 }
 
 export async function runAmlCheckForTransaction(txId: string): Promise<Transaction> {
