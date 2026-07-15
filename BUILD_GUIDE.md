@@ -3,6 +3,15 @@
 **Project codename:** `stablecoin-orchestrator-alpha`
 **Purpose:** Portfolio project demonstrating "Single-Threaded Owner" capability for a financial institution's digital asset initiative. Shows Web3 systems built "exam-ready" for bank regulators (SOX/AML-aligned patterns).
 **Authored:** 2026-07-14
+**Addendum (2026-07-15):** After deploying to Vercel, the live dashboard came
+up empty — Vercel's serverless functions don't share a persistent writable
+disk across invocations, so the file-based store below only ever works for
+local dev and Docker (both long-running processes). `transactionStore.ts`
+and `auditWriter.ts` were split into file-backed / KV-backed implementations
+behind a dispatcher that auto-selects based on which Redis env vars are
+present, so the "no external database" decision below still holds locally
+and in Docker, while Vercel gets a working backend via Upstash Redis. See
+the README's "Deploying to Vercel" section for setup.
 
 ---
 

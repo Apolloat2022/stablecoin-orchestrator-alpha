@@ -1,7 +1,5 @@
 import crypto from 'node:crypto';
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import type {
   Transaction,
   OriginatingEntity,
@@ -11,8 +9,12 @@ import type {
   StablecoinSymbol,
 } from './types/transaction';
 import { runAmlCheck } from './orchestrator/amlAgent';
-import { appendAuditTrace, resetChainStateCache } from './audit/auditWriter';
-import { saveTransaction, resetTransactionCache } from './orchestrator/transactionStore';
+import { appendAuditTrace, resetChainStateCache, wipeAuditLog } from './audit/auditWriter';
+import {
+  saveTransaction,
+  resetTransactionCache,
+  wipeAllTransactions,
+} from './orchestrator/transactionStore';
 
 /**
  * Seed data is produced by driving the real amlAgent + auditWriter code
@@ -141,12 +143,8 @@ export async function runSeed(): Promise<void> {
   resetChainStateCache();
   resetTransactionCache();
 
-  const dataDir = path.join(process.cwd(), 'data');
-  await fs.mkdir(dataDir, { recursive: true });
-  await fs.writeFile(path.join(dataDir, 'transactions.json'), '[]', 'utf-8');
-  await fs.writeFile(path.join(dataDir, 'audit-log.jsonl'), '', 'utf-8');
-  resetChainStateCache();
-  resetTransactionCache();
+  await wipeAllTransactions();
+  await wipeAuditLog();
 
   const now = Date.now();
   const created: Transaction[] = [];

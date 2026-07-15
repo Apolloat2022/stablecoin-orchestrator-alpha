@@ -1,71 +1,28 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import type { Transaction } from '../types/transaction';
+import { isKvConfigured } from '../kv/client';
+import * as fileBackend from './transactionStore.file';
+import * as kvBackend from './transactionStore.kv';
 
-const TRANSACTIONS_PATH = path.join(process.cwd(), 'data', 'transactions.json');
-
-let cache: Transaction[] | null = null;
-// Serializes reads-then-writes so concurrent mutations can't clobber each
-// other (same pattern as the audit writer's mutex, simpler since there's
-// no hash chain to maintain here).
-let ioQueue: Promise<unknown> = Promise.resolve();
-
-async function ensureDataDir() {
-  await fs.mkdir(path.dirname(TRANSACTIONS_PATH), { recursive: true });
-}
-
-async function load(): Promise<Transaction[]> {
-  if (cache) return cache;
-  await ensureDataDir();
-  try {
-    const content = await fs.readFile(TRANSACTIONS_PATH, 'utf-8');
-    cache = JSON.parse(content) as Transaction[];
-  } catch (err: unknown) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      cache = [];
-    } else {
-      throw err;
-    }
-  }
-  return cache;
-}
-
-async function persist(transactions: Transaction[]): Promise<void> {
-  await ensureDataDir();
-  await fs.writeFile(TRANSACTIONS_PATH, JSON.stringify(transactions, null, 2), 'utf-8');
-  cache = transactions;
+function backend() {
+  return isKvConfigured() ? kvBackend : fileBackend;
 }
 
 export function listTransactions(): Promise<Transaction[]> {
-  return ioQueue.then(() => load());
+  return backend().listTransactions();
 }
 
 export function getTransaction(id: string): Promise<Transaction | undefined> {
-  return ioQueue.then(async () => {
-    const all = await load();
-    return all.find((tx) => tx.id === id);
-  });
+  return backend().getTransaction(id);
 }
 
 export function saveTransaction(transaction: Transaction): Promise<Transaction> {
-  const result = ioQueue.then(async () => {
-    const all = await load();
-    const idx = all.findIndex((tx) => tx.id === transaction.id);
-    if (idx === -1) {
-      all.push(transaction);
-    } else {
-      all[idx] = transaction;
-    }
-    await persist(all);
-    return transaction;
-  });
-  ioQueue = result.then(
-    () => undefined,
-    () => undefined
-  );
-  return result;
+  return backend().saveTransaction(transaction);
 }
 
-export function resetTransactionCache() {
-  cache = null;
+export function resetTransactionCache(): void {
+  backend().resetTransactionCache();
+}
+
+export function wipeAllTransactions(): Promise<void> {
+  return backend().wipeAllTransactions();
 }

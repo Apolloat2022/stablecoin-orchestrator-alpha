@@ -27,12 +27,26 @@ project was built from.
 ## Tech stack
 
 Next.js 15 (App Router, Route Handlers), TypeScript, Tailwind CSS v4, Node's
-built-in `crypto` for hashing, `pdfkit` for PDF export. No external database —
-persistence is a JSON transaction store plus an append-only JSONL audit log,
-both under `data/`. This keeps the demo dependency-free while the retrieval
-layer (`lib/audit/auditStore.ts`) is still shaped like a vector-store
-`search(query)` interface, so the "RAG-based logging" framing is honest
-without pulling in embedding infrastructure for a dataset this size.
+built-in `crypto` for hashing, `pdfkit` for PDF export.
+
+Persistence has two interchangeable backends behind the same interface
+(`lib/orchestrator/transactionStore.ts`, `lib/audit/auditWriter.ts`), chosen
+automatically at call time based on whether Redis env vars are present:
+
+- **File-based** (local dev, Docker) — a JSON transaction store plus an
+  append-only JSONL audit log under `data/`. No external dependency; this is
+  the backend BUILD_GUIDE.md's "no external database" decision describes.
+- **Upstash Redis** (Vercel) — serverless functions don't share a persistent
+  writable disk across invocations, so the file backend can't work there.
+  When deployed on Vercel with an Upstash Redis integration attached, the
+  same functions transparently read/write Redis instead — an atomic `INCR`
+  for the audit sequence counter, `RPUSH`/`LRANGE` for the append-only log,
+  and a JSON blob for the transaction list.
+
+Either way, the retrieval layer (`lib/audit/auditStore.ts`) is shaped like a
+vector-store `search(query)` interface, so the "RAG-based logging" framing
+is honest without pulling in embedding infrastructure for a dataset this
+size.
 
 ## Running locally
 
@@ -62,6 +76,28 @@ full toolchain, including `tsx`) so the `app` service's runtime image can
 stay a lean Next.js `output: "standalone"` build. Both services share the
 `treasury-data` named volume, so seeded data persists across `app` restarts
 and rebuilds.
+
+## Deploying to Vercel
+
+1. Import the repo into Vercel and deploy as normal (no config needed beyond
+   the default Next.js build).
+2. In the project's **Storage** tab, add an **Upstash for Redis** integration
+   (Marketplace → Redis). This injects `KV_REST_API_URL` /
+   `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_URL` /
+   `UPSTASH_REDIS_REST_TOKEN`, depending on integration version) into the
+   project's environment variables — `lib/kv/client.ts` checks for either
+   naming. Redeploy so the running functions pick up the new env vars.
+3. Populate the live store once:
+   ```bash
+   vercel link          # if not already linked to this project
+   vercel env pull .env.local
+   npm run seed         # writes to the same Redis the deployment reads from
+   ```
+   `.env.local` is gitignored, so this never commits credentials.
+
+Without step 2, the deployment silently falls back to the file backend,
+which will appear to work for a single request and then lose all data on
+the next serverless invocation — there is no error, just an empty dashboard.
 
 ## Demo script
 

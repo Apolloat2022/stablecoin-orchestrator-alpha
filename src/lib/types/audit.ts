@@ -32,6 +32,16 @@ export interface AuditTrace {
   traceHash: string;
 }
 
+export interface AppendTraceInput {
+  txId: string;
+  txHash: string;
+  event: AuditEvent;
+  previousStatus: SettlementStatus | null;
+  newStatus: SettlementStatus | null;
+  amlSnapshot: AmlSnapshot;
+  actor: string;
+}
+
 export type ChainIntegrityStatus = 'VALID' | 'TAMPERED' | 'EMPTY';
 
 export interface ChainIntegrityResult {
