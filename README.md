@@ -157,16 +157,24 @@ src/
   lib/
     types/                   Transaction & AuditTrace schemas
     orchestrator/
-      stateMachine.ts        legal transition rules
-      amlAgent.ts             mock AML scoring rules
-      settlementEngine.ts     orchestrates initiate → AML check → settle
-      transactionStore.ts     JSON persistence
-      validation.ts           request-boundary input validation
+      stateMachine.ts          legal transition rules
+      amlAgent.ts              mock AML scoring rules
+      settlementEngine.ts      orchestrates initiate → AML check → settle
+      transactionStore.ts      dispatcher: file backend vs. Redis backend
+      transactionStore.file.ts local dev / Docker persistence
+      transactionStore.kv.ts   Vercel (Upstash Redis) persistence
+      validation.ts            request-boundary input validation
     audit/
-      canonicalize.ts         canonical JSON serialization for hashing
-      auditWriter.ts          hash-chained append-only log + verifyChain()
-      auditStore.ts           vector-store-shaped search(query) interface
-      exporter.ts             CSV / PDF generation
+      hashTrace.ts             hash function + genesis hash (shared)
+      canonicalize.ts          canonical JSON serialization for hashing
+      chainVerify.ts           chain-walk verification logic (shared)
+      auditWriter.ts           dispatcher: file backend vs. Redis backend
+      auditWriter.file.ts      local dev / Docker append-only log
+      auditWriter.kv.ts        Vercel (Upstash Redis) append-only log
+      auditStore.ts            vector-store-shaped search(query) interface
+      exporter.ts              CSV / PDF generation
+    kv/
+      client.ts                picks file vs. Redis based on env vars
     seed.ts                   deterministic demo data generator
   components/
     dashboard/                SettlementTable, StatusBadge, MetricsRow, InitiateTransactionForm
@@ -174,3 +182,6 @@ src/
     audit/                     TraceTimeline, ChainIntegrityBadge, ExportButton
     ui/                        GlassPanel, NavBar
 ```
+
+See [`INTERN_GUIDE.md`](./INTERN_GUIDE.md) for a walkthrough of what each
+piece does and why, use cases per screen, and common tasks.
