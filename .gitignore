@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# generated demo data (run `npm run seed` to populate)
+/data/*.json
+/data/*.jsonl

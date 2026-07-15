@@ -1,0 +1,27 @@
+services:
+  app:
+    build:
+      context: .
+      target: runner
+    ports:
+      - "3000:3000"
+    volumes:
+      - treasury-data:/app/data
+    restart: unless-stopped
+
+  # One-off seeding task. Uses the `builder` stage (which still has the
+  # full node_modules + tsx + source) rather than bloating the lean
+  # runner image just to populate demo data.
+  #
+  # Run once with: docker compose --profile tools run --rm seed
+  seed:
+    build:
+      context: .
+      target: builder
+    volumes:
+      - treasury-data:/app/data
+    command: ["npm", "run", "seed"]
+    profiles: ["tools"]
+
+volumes:
+  treasury-data:

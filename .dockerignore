@@ -1,0 +1,8 @@
+node_modules
+.next
+.git
+data/*.json
+data/*.jsonl
+*.log
+.env*
+BUILD_GUIDE.md

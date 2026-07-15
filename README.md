@@ -1,36 +1,140 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Stablecoin Treasury Settlement & Compliance Engine
 
-## Getting Started
+A portfolio project demonstrating a "Single-Threaded Owner"-style build of a
+bank-grade digital asset system: a fiat ⇄ stablecoin settlement orchestrator
+with an immutable, hash-chained compliance audit trail — built to be
+"exam-ready" for SOX/AML-style regulatory review.
 
-First, run the development server:
+See [`BUILD_GUIDE.md`](./BUILD_GUIDE.md) for the full architecture spec this
+project was built from.
+
+## What this demonstrates
+
+- **A settlement state machine** that enforces legal transitions only
+  (`INITIATED → AML_VALIDATED/FLAGGED → SETTLED/REJECTED`), with a mock AML
+  agent scoring every transaction against jurisdiction, size, velocity, and
+  structuring heuristics.
+- **An immutable audit trail** — every status change writes a SHA-256
+  hash-chained record to an append-only log. Tampering with any historical
+  record is detectable by re-walking the chain, exposed via a one-click
+  `/api/audit/verify` endpoint and a live badge in the UI.
+- **A maker-checker Exception Queue** for transactions the AML agent flags,
+  requiring a named reviewer and note before a transaction can proceed or be
+  rejected — both actions themselves audited.
+- **A SOX-style export** — the full audit trail can be exported as CSV or PDF
+  for an auditor, and the export action itself is logged.
+
+## Tech stack
+
+Next.js 15 (App Router, Route Handlers), TypeScript, Tailwind CSS v4, Node's
+built-in `crypto` for hashing, `pdfkit` for PDF export. No external database —
+persistence is a JSON transaction store plus an append-only JSONL audit log,
+both under `data/`. This keeps the demo dependency-free while the retrieval
+layer (`lib/audit/auditStore.ts`) is still shaped like a vector-store
+`search(query)` interface, so the "RAG-based logging" framing is honest
+without pulling in embedding infrastructure for a dataset this size.
+
+## Running locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run seed   # populates data/transactions.json and data/audit-log.jsonl
+npm run dev    # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`npm run seed` drives the real AML agent, state machine, and audit writer to
+produce 25 transactions spanning every settlement status — including a
+velocity-limit trigger, four AML-flagged transactions (one resolved by a
+reviewer, three left open in the Exception Queue), and one transaction left
+mid-flight to show live status progression. It is safe to re-run; it resets
+`data/` each time.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Running with Docker
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+docker compose build
+docker compose --profile tools run --rm seed   # one-time: populate the data volume
+docker compose up app                          # http://localhost:3000
+```
 
-## Learn More
+The `seed` service runs from the `builder` Docker stage (which still has the
+full toolchain, including `tsx`) so the `app` service's runtime image can
+stay a lean Next.js `output: "standalone"` build. Both services share the
+`treasury-data` named volume, so seeded data persists across `app` restarts
+and rebuilds.
 
-To learn more about Next.js, take a look at the following resources:
+## Demo script
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Open the **Treasury Dashboard** (`/`) — seeded transactions across every
+   status, with live metrics (settled volume, pending count, exception
+   count).
+2. Click **Initiate Settlement**, submit a MINT transaction — watch it move
+   `Initiated → AML Validated → Settled` over a few seconds (simulated
+   settlement latency).
+3. Submit one with a sanctioned jurisdiction (try `KP`, `IR`, `SY`, or `CU`)
+   — it lands in the **Exception Queue** (`/exceptions`) instead of
+   auto-settling.
+4. Resolve it as a named reviewer with a note — Approve routes it back into
+   settlement; Reject ends its lifecycle. Both actions and their reviewer ID
+   are recorded in the audit trail.
+5. Open the **Audit Explorer** (`/audit`) — the integrity badge reads
+   `VALID`. Hand-edit one line of `data/audit-log.jsonl` (e.g. change an
+   `amlSnapshot.score`) and click **Re-verify Chain** — it flips to
+   `TAMPERED` with the exact sequence number where the chain broke.
+6. Click **Export to Auditor** → **CSV** or **PDF** — the download includes
+   every trace with its hash; the export action is itself logged as an
+   `AUDIT_EXPORTED` event.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Key design decisions
 
-## Deploy on Vercel
+- **Canonical serialization for hashing** — every hash is computed over a
+  recursively key-sorted, whitespace-free JSON encoding
+  (`lib/audit/canonicalize.ts`). Hash creation and verification both go
+  through this function; this is the single most common source of "why
+  doesn't my hash chain verify" bugs in systems like this.
+- **Serialized writes** — both the audit log and the transaction store queue
+  writes through an in-process promise chain, so the sequence counter and
+  hash chain stay gap-free under concurrent requests instead of racing.
+- **`FLAGGED` / `REJECTED` states** were added beyond the three statuses in
+  the original brief (`Initiated`, `AML-Validated`, `Settled`), because the
+  Exception Queue needs a state that routes transactions into it, and a
+  maker-checker flow needs a terminal rejection state.
+- **`pdfkit` and Next.js bundling** — pdfkit reads its `.afm` font metrics
+  from disk at runtime; webpack's server bundle doesn't carry non-JS assets
+  along by default. It's marked `serverExternalPackages` in
+  `next.config.ts` so Next resolves it directly from `node_modules` (and,
+  in the standalone Docker build, so Next's output-file-tracing correctly
+  copies the font files into the runtime image).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Project structure
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+src/
+  app/
+    page.tsx                 Treasury Dashboard
+    exceptions/page.tsx      Exception Queue
+    audit/page.tsx           Audit Explorer
+    api/
+      transactions/          list, initiate
+      transactions/[id]/     detail, resolve (maker-checker)
+      audit/                 list/search, verify, export (CSV/PDF)
+  lib/
+    types/                   Transaction & AuditTrace schemas
+    orchestrator/
+      stateMachine.ts        legal transition rules
+      amlAgent.ts             mock AML scoring rules
+      settlementEngine.ts     orchestrates initiate → AML check → settle
+      transactionStore.ts     JSON persistence
+      validation.ts           request-boundary input validation
+    audit/
+      canonicalize.ts         canonical JSON serialization for hashing
+      auditWriter.ts          hash-chained append-only log + verifyChain()
+      auditStore.ts           vector-store-shaped search(query) interface
+      exporter.ts             CSV / PDF generation
+    seed.ts                   deterministic demo data generator
+  components/
+    dashboard/                SettlementTable, StatusBadge, MetricsRow, InitiateTransactionForm
+    exceptions/                ExceptionCard, ResolveModal
+    audit/                     TraceTimeline, ChainIntegrityBadge, ExportButton
+    ui/                        GlassPanel, NavBar
+```
